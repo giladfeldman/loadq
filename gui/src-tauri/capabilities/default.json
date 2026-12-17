@@ -1,0 +1,6 @@
+{
+  "identifier": "default",
+  "description": "The queue window: the core API, loadq's own commands, and desktop notifications for finish alerts",
+  "windows": ["main"],
+  "permissions": ["core:default", "notification:default"]
+}

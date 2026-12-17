@@ -1,0 +1,148 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>loadq - job queue</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+  <div class="brand">loadq <span id="ver"></span></div>
+  <div class="gauges">
+    <div class="gauge"><span class="k">RAM free</span><span id="g-ram" class="v">-</span><div class="bar"><i id="b-ram"></i></div></div>
+    <div class="gauge"><span class="k">Commit headroom</span><span id="g-commit" class="v">-</span></div>
+    <div class="gauge"><span class="k">CPU tokens in use</span><span id="g-cpu" class="v">-</span><div class="bar"><i id="b-cpu"></i></div></div>
+    <div class="gauge"><span class="k">CPU token limit</span>
+      <span class="floor"><input id="tok" type="number" min="1" step="1"><button id="tok-set" title="Save how many CPU tokens queued runs may use (at most the laptop's logical processors)">Set</button></span></div>
+    <div class="gauge"><span class="k">Running / waiting</span><span id="g-count" class="v">-</span></div>
+    <div class="gauge"><span class="k">Keep free (GB)</span>
+      <span class="floor"><input id="floor" type="number" min="0.5" step="0.5"><button id="floor-set" title="Save how much memory the queue keeps free">Set</button></span></div>
+  </div>
+  <div class="actions">
+    <span id="mode" class="pill" hidden></span>
+    <span class="zoom"><button id="fs-down" title="Smaller text (Ctrl -)">A&#x2212;</button><button id="fs-up" title="Larger text (Ctrl +; Ctrl 0 resets)">A+</button></span>
+    <button id="analyze" class="primary">Analyze</button>
+    <button id="pause">Pause 1 h</button>
+    <button id="resume" hidden>Resume</button>
+    <select id="alerts" title="Windows notifications when queued work finishes">
+      <option value="fail">Alerts: failures</option><option value="all">Alerts: all finishes</option><option value="off">Alerts: off</option>
+    </select>
+  </div>
+</header>
+
+<div id="banner" hidden><b id="banner-k">Next in line:</b> <span id="banner-text"></span></div>
+
+<nav class="tabs"><button data-tab="queue" class="on">Queue</button><button data-tab="prio">Priorities</button><button data-tab="history">History</button>
+  <span class="spacer"></span><small id="updated" class="muted"></small></nav>
+
+<div id="wrap">
+<main id="tab-queue">
+  <div class="toolbar">
+    <label>Group by <select id="group">
+      <option value="">nothing</option><option value="session">waiting session</option><option value="project">project</option>
+      <option value="state">state</option><option value="prio">priority</option></select></label>
+    <input id="filter" type="search" placeholder="Search name, session, command, folder, ticket, state (Ctrl+F)"> <small id="filter-count" class="muted"></small>
+    <span id="focus" class="chip" hidden><span id="focus-text"></span> <button id="focus-clear" title="Show every run again">&#x2715;</button></span>
+    <small class="muted">Drag a column edge to resize; right-click the headings to hide columns.</small>
+    <span id="selbar" hidden><b id="selcount"></b>
+      <button data-batch="bump">Raise</button><button data-batch="top">Top priority</button>
+      <button data-batch="batch">Lower to batch</button><button data-batch="start-now">Start now</button>
+      <button data-batch="cancel" class="danger-o">Cancel</button><button data-batch="clear">Clear selection</button></span>
+  </div>
+  <table id="q">
+    <thead><tr>
+      <th class="ck"><input type="checkbox" id="ck-all" title="Select all shown"></th>
+      <th data-sort="state">State</th><th data-sort="name">Name</th><th data-sort="session">Session</th>
+      <th data-sort="level" title="A priority set on the whole project or session: it applies to every run queued there, now or later">Project / session priority</th><th data-sort="prio" title="This run's own priority, and what it ranks as when a project or session priority shifts it">Task priority</th><th class="n" data-sort="cpu">CPU</th><th class="n" data-sort="mem">Booked</th>
+      <th class="n" data-sort="real">Real RAM</th><th class="n" data-sort="cores">CPU now / avg</th>
+      <th class="n" data-sort="time">Time</th><th class="n" data-sort="est">Run time (est.)</th>
+      <th class="n" data-sort="start">Starts in</th><th data-sort="ticket">Ticket</th>
+    </tr></thead>
+    <tbody></tbody>
+  </table>
+  <p id="empty" class="muted" hidden>The queue is empty.</p>
+
+  <h2>Heavy work outside the queue</h2>
+  <table id="o">
+    <thead><tr><th>Program</th><th>Session</th><th class="n">CPU now</th><th class="n">RAM</th><th class="n">Procs</th><th class="n">Age</th><th>Command</th></tr></thead>
+    <tbody></tbody>
+  </table>
+</main>
+
+<main id="tab-prio" hidden>
+  <p class="muted">Right-click a project or session for more: start all its waiting runs, move them to the front or back,
+    a priority for 2 hours, show its runs, cancel what waits. Double-click shows its runs in the Queue tab.</p>
+  <h2>Projects <small class="muted">(every run queued in a project, now or later, by any session, ranks one step higher or lower)</small></h2>
+  <table id="p-proj"><thead><tr><th>Project</th><th>Folder</th><th class="n">Waiting</th><th class="n">Running</th><th class="n">Longest wait</th><th>Priority</th><th>Change</th></tr></thead><tbody></tbody></table>
+  <h2>Sessions <small class="muted">(a session's priority wins over its project's)</small></h2>
+  <table id="p-ses"><thead><tr><th>Session</th><th>Project</th><th class="n">Waiting</th><th class="n">Running</th><th class="n">Longest wait</th><th>Priority</th><th>Change</th></tr></thead><tbody></tbody></table>
+</main>
+
+<main id="tab-history" hidden>
+  <h2>Since this window opened <small class="muted">(one point per refresh)</small></h2>
+  <canvas id="live-chart" width="1100" height="150"></canvas>
+  <h2>Finished runs, last 24 hours <small class="muted">(bars: runs finished per hour; line: median wait before start)</small></h2>
+  <canvas id="hist-chart" width="1100" height="170"></canvas>
+  <h2>Latest runs</h2>
+  <table id="h"><thead><tr><th>Ended</th><th>Name</th><th class="n">Waited</th><th class="n">Ran</th><th class="n">Peak RAM</th><th class="n">CPU</th><th>Result</th></tr></thead><tbody></tbody></table>
+</main>
+
+<aside id="detail" hidden>
+  <div class="dhead"><b id="d-title"></b><button id="d-close" title="Close">&#x2715;</button></div>
+  <div id="d-actions" class="row"></div>
+  <dl id="d-facts"></dl>
+  <h3>Programs running <small class="muted">(its process tree, live)</small></h3>
+  <table id="d-tree"><thead><tr><th>Program</th><th class="n">RAM</th><th class="n">CPU s</th><th>Command</th></tr></thead><tbody></tbody></table>
+  <h3>Past runs of this command</h3>
+  <table id="d-past"><thead><tr><th>Ended</th><th class="n">Waited</th><th class="n">Ran</th><th class="n">Peak</th><th>Result</th></tr></thead><tbody></tbody></table>
+  <h3>Output <small class="muted">(end of its log; background tickets only)</small></h3>
+  <pre id="d-log"></pre>
+</aside>
+</div>
+
+<footer><span id="msg"></span><span id="src" class="muted"></span></footer>
+
+<div id="menu" hidden>
+  <button data-a="detail">Details: why it waits, output, programs</button>
+  <hr>
+  <button data-a="bump">Raise priority one level</button>
+  <button data-a="top">Make it top priority</button>
+  <button data-a="batch">Lower to batch</button>
+  <button data-a="proj-up">Raise this whole project (all its sessions, also new ones)</button>
+  <button data-a="ses-up">Raise this whole session</button>
+  <button data-a="lvl-clear">Remove the project / session priority</button>
+  <button data-a="start-now">Start now (skip the queue)</button>
+  <hr>
+  <button data-a="cancel">Cancel</button>
+</div>
+
+<div id="pmenu" class="popmenu" hidden>
+  <button data-p="start-all">Start all waiting runs now (skip the queue)</button>
+  <button data-p="front">Move all waiting runs to the front</button>
+  <button data-p="back">Move all waiting runs to the back (batch)</button>
+  <hr>
+  <button data-p="interactive">Higher priority (also its new runs)</button>
+  <button data-p="interactive-2h">Higher priority for 2 hours</button>
+  <button data-p="normal">Normal priority</button>
+  <button data-p="batch">Lower priority (batch)</button>
+  <button data-p="clear">Remove its priority</button>
+  <hr>
+  <button data-p="show">Show its runs in the Queue tab</button>
+  <button data-p="copy">Copy its folder</button>
+  <hr>
+  <button data-p="cancel">Cancel all its waiting runs</button>
+</div>
+
+<div id="colmenu" class="popmenu" hidden></div>
+
+<dialog id="confirm"><p id="confirm-text"></p><div class="row"><button id="c-no">Keep it</button><button id="c-yes" class="danger">Yes</button></div></dialog>
+
+<dialog id="analysis">
+  <div class="dhead"><b>What slows the queue down now</b><button id="a-close">&#x2715;</button></div>
+  <p class="muted">Measured from the queue right now. Nothing here is applied unless you click its button.</p>
+  <div id="a-list"></div>
+</dialog>
+
+<script src="app.js"></script>
+</body>
+</html>
