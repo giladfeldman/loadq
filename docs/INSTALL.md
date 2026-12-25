@@ -26,7 +26,7 @@ Every change is recorded in `%LOCALAPPDATA%\loadq\install.json`.
 
 ## Checking the installer first
 
-Download it, compare its SHA-256 with the value in the README and the release notes, then run it:
+Download it, compare its SHA-256 with the line for `install.ps1` in `SHA256SUMS.txt` of the [latest release](https://github.com/giladfeldman/loadq/releases/latest), then run it:
 
 ```powershell
 $f = "$env:TEMP\loadq-install.ps1"

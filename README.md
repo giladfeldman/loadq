@@ -16,7 +16,7 @@ as a scam pattern).
 irm https://github.com/giladfeldman/loadq/releases/latest/download/install.ps1 | iex
 ```
 
-SHA-256 of the installer of the latest release (1.0.0): `__INSTALLER_SHA256__`.
+The installer's SHA-256 is in `SHA256SUMS.txt` of the [latest release](https://github.com/giladfeldman/loadq/releases/latest).
 To check it before running anything, or to install without piping a script into PowerShell, see
 [INSTALL.md](docs/INSTALL.md). The installer checks the program's own SHA-256 against the release's `SHA256SUMS.txt`.
 
